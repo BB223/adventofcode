@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use itertools::Itertools;
-use rayon::iter::{ParallelBridge, ParallelIterator};
+use rayon::iter::{IntoParallelRefIterator, ParallelBridge, ParallelIterator};
 
 pub fn part_one(input: &str) -> Option<i32> {
     let buttons = input
@@ -15,7 +15,7 @@ pub fn part_one(input: &str) -> Option<i32> {
             .map(|_| buttons.iter().cloned())
             .multi_cartesian_product()
             .par_bridge()
-            .map(exec_button)
+            .map(exec_buttons)
             .map(|s| s.parse::<i32>().unwrap())
             .collect::<HashSet<_>>()
             .iter()
@@ -23,31 +23,49 @@ pub fn part_one(input: &str) -> Option<i32> {
     )
 }
 
-fn exec_button(buttons: Vec<Button>) -> String {
+fn exec_buttons(buttons: Vec<Button>) -> String {
     let mut display = String::from("0");
     for button in buttons {
-        match button {
-            Button::Number(n) => display.push_str(n),
-            Button::Multiply(n) => {
-                let display_number: i32 = display.parse().unwrap();
-                display = (display_number * n).to_string();
+        display = exec_button(display, &button);
+    }
+    display
+}
+
+fn exec_button(mut display: String, button: &Button<'_>) -> String {
+    match button {
+        Button::Number(n) => {
+            if display.len() < 4 {
+                display.push_str(n);
             }
-            Button::Divide(n) => {
-                let display_number: i32 = display.parse().unwrap();
-                display = (display_number / n).to_string();
+        }
+        Button::Multiply(n) => {
+            let display_number: i32 = display.parse().unwrap();
+            let s = (display_number * n).to_string();
+            if s.len() <= 4 {
+                display = s;
             }
-            Button::Replace(from, to) => {
-                display = display.replace(from, to);
+        }
+        Button::Divide(n) => {
+            let display_number: i32 = display.parse().unwrap();
+            let s = (display_number / n).to_string();
+            if s.len() <= 4 {
+                display = s;
             }
-            Button::Oct => {
-                let display_number: i32 = display.parse().unwrap();
-                display = format!("{display_number:o}")
+        }
+        Button::Replace(from, to) => {
+            display = display.replace(from, to);
+        }
+        Button::Oct => {
+            let display_number: i32 = display.parse().unwrap();
+            let s = format!("{display_number:o}");
+            if s.len() <= 4 {
+                display = s;
             }
-            Button::Backspace => {
-                display.pop();
-                if display.is_empty() {
-                    display.push('0');
-                }
+        }
+        Button::Backspace => {
+            display.pop();
+            if display.is_empty() {
+                display.push('0');
             }
         }
     }
@@ -87,8 +105,33 @@ enum Button<'a> {
     Backspace,
 }
 
-pub fn part_two(_input: &str) -> Option<usize> {
-    None
+fn re(display: String, buttons: &[Button], mut reachable: Vec<String>) -> Vec<String> {
+    for button in buttons {
+        let d = exec_button(display.clone(), button);
+        if reachable.contains(&d) {
+            continue;
+        }
+        reachable.push(d.clone());
+        reachable = re(d, buttons, reachable)
+    }
+    reachable
 }
 
-adventofcode::advent_of_code!(2026, 5, Some(4268), None);
+pub fn part_two(input: &str) -> Option<i32> {
+    let buttons = input
+        .split_whitespace()
+        .map(parse_button)
+        .map(Option::unwrap)
+        .collect::<Vec<_>>();
+
+    Some(
+        re(String::from("0"), &buttons, vec![])
+            .par_iter()
+            .map(|s| s.parse::<i32>().unwrap())
+            .collect::<HashSet<_>>()
+            .par_iter()
+            .sum(),
+    )
+}
+
+adventofcode::advent_of_code!(2026, 5, Some(4268), Some(35332647));
